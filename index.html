@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SkillSwap Campus</title>
+<style>
+:root{--bg:#f5f1e8;--card:#fffdf7;--ink:#1c2430;--mut:#6b7280;--line:#e3dccd;--acc:#0f766e;--acc2:#e76f51;--soft:#e3f1ee}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#131a22;--card:#1b2530;--ink:#eef2f6;--mut:#9aa6b2;--line:#2b3846;--acc:#5ed0c0;--acc2:#f4a261;--soft:#1c3634}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;flex-wrap:wrap;gap:10px}
+.logo{font-weight:800;font-size:18px;letter-spacing:-.02em}.logo span{color:var(--acc)}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav button{background:none;border:0;padding:7px 12px;border-radius:999px;color:var(--mut);cursor:pointer;font:inherit}
+nav button.on{background:var(--soft);color:var(--acc);font-weight:600}
+main{max-width:880px;margin:0 auto;padding:22px 18px 60px}
+h2{font-size:22px;margin:0 0 4px;letter-spacing:-.02em}
+.sub{color:var(--mut);margin:0 0 18px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tag{display:inline-block;padding:3px 10px;border-radius:999px;background:var(--soft);color:var(--acc);font-size:13px;margin:2px}
+.tag.w{background:#fbe9e2;color:var(--acc2)}
+.tag button{border:0;background:none;color:inherit;cursor:pointer;margin-left:4px;padding:0;font-size:15px}
+.badge{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--acc);color:#fff;white-space:nowrap}
+.badge.o{background:var(--acc2)}
+button.p{background:var(--acc);color:#fff;border:0;padding:9px 16px;border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
+button.s{background:none;color:var(--ink);border:1px solid var(--line);padding:8px 14px;border-radius:10px;font:inherit;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit}
+label{font-size:13px;color:var(--mut);display:block;margin:12px 0 5px;font-weight:600}
+.stars button{background:none;border:0;font-size:22px;cursor:pointer;color:#c9c2b3;padding:0 2px}
+.stars button:not(:disabled):hover{color:#f4b400}
+.msgs{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto;padding:6px 2px}
+.bub{max-width:78%;padding:9px 13px;border-radius:14px;background:var(--soft);align-self:flex-start}
+.bub.me{align-self:flex-end;background:var(--acc);color:#fff}
+.bub.sys{align-self:center;background:none;color:var(--mut);font-style:italic;font-size:13px}
+.empty{color:var(--mut);text-align:center;padding:30px}
+.err{color:var(--acc2);margin:10px 0 0}
+.flash{color:var(--acc);margin:0 0 14px;font-weight:600}
+.chatgrid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:14px}
+@media(max-width:640px){.chatgrid{grid-template-columns:1fr}}
+</style></head>
+<body>
+<header><div class="logo">Skill<span>Swap</span> Campus</div><nav id="nav"></nav></header>
+<main id="app"></main>
+<script>
+const TOKEN_KEY='skillswap-token';
+let token=localStorage.getItem(TOKEN_KEY)||'';
+let me=null, users=[];
+let ui={view:'auth',mode:'signin',tab:'discover',chat:null,msgs:[],chips:{teach:[],learn:[]},fields:{},err:'',flash:'',scroll:false,myRating:null,reviews:[]};
+
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const n=s=>String(s).trim().toLowerCase();
+
+async function api(path,opts={}){
+  const headers={'Content-Type':'application/json'};
+  if(token)headers.Authorization='Bearer '+token;
+  const r=await fetch(path,{method:opts.method||'GET',headers,body:opts.body?JSON.stringify(opts.body):undefined});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(j.error||'Something went wrong');e.status=r.status;throw e;}
+  return j;
+}
+function setSession(d){token=d.token;localStorage.setItem(TOKEN_KEY,token);me=d.user;}
+function clearSession(){
+  token='';me=null;users=[];localStorage.removeItem(TOKEN_KEY);
+  Object.assign(ui,{view:'auth',mode:'signin',chat:null,msgs:[],chips:{teach:[],learn:[]},fields:{},err:'',flash:''});
+}
+async function loadUsers(){users=(await api('/api/users')).users;}
+async function loadMsgs(){
+  if(!ui.chat)return;
+  ui.msgs=(await api('/api/messages?with='+encodeURIComponent(ui.chat))).messages;
+  renderMsgs();
+}
+// Keep whatever the user has typed in the visible forms, so re-renders don't wipe it
+function grab(){
+  for(const id of ['authForm','profileForm']){
+    const f=document.getElementById(id);
+    if(f)for(const el of f.elements)if(el.name&&el.type!=='password')ui.fields[el.name]=el.value;
+  }
+}
+const val=(k,fallback)=>ui.fields[k]!==undefined?ui.fields[k]:(fallback??'');
+
+async function boot(){
+  if(token){
+    try{me=(await api('/api/me')).user;ui.view='app';await loadUsers();}
+    catch(e){clearSession();}
+  }
+  render();
+  setInterval(()=>{if(ui.view==='app'&&ui.tab==='chat'&&ui.chat)loadMsgs().catch(()=>{});},4000);
+}
+
+function chips(k,label){
+  const arr=ui.chips[k];
+  const tags=arr.map((s,i)=>`<span class="tag ${k==='learn'?'w':''}">${esc(s)}<button type="button" data-a="rm" data-k="${k}" data-i="${i}" aria-label="Remove ${esc(s)}">×</button></span>`).join('')||'<span class="sub" style="margin:0">None yet</span>';
+  return `<label>${label}</label><div class="row" style="margin-bottom:8px">${tags}</div>
+  <div class="row"><input id="in-${k}" placeholder="${k==='teach'?'e.g. Python, Photoshop':'e.g. Guitar, Spanish'}" style="flex:1"><button type="button" class="s" data-a="add" data-k="${k}">Add</button></div>`;
+}
+
+function authView(){
+  const su=ui.mode==='signup';
+  return `<div style="max-width:460px;margin:24px auto"><div class="card">
+  <div class="row" style="margin-bottom:6px"><button class="${su?'s':'p'}" data-a="mode" data-v="signin">Sign in</button><button class="${su?'p':'s'}" data-a="mode" data-v="signup">Create account</button></div>
+  <p class="sub" style="margin:10px 0 0">${su?'New here? Add what you know and what you want to learn.':'Welcome back. Sign in to see your matches.'}</p>
+  <form id="authForm">
+    ${su?`<label>Full name</label><input name="name" required maxlength="60" value="${esc(val('name'))}">
+    <label>College</label><input name="college" maxlength="80" value="${esc(val('college'))}">
+    <label>Short bio</label><textarea name="bio" rows="2" maxlength="280">${esc(val('bio'))}</textarea>`:''}
+    <label>Email</label><input name="email" type="email" required value="${esc(val('email'))}" autocomplete="email">
+    <label>Password${su?' (8+ characters)':''}</label><input name="password" type="password" required ${su?'minlength="8"':''} autocomplete="${su?'new-password':'current-password'}">
+    ${su?`${chips('teach','Skills I can teach')}${chips('learn','Skills I want to learn')}`:''}
+    <div style="margin-top:16px"><button class="p" type="submit" style="width:100%">${su?'Create account':'Sign in'}</button></div>
+    ${ui.err?`<p class="err">${esc(ui.err)}</p>`:''}
+  </form></div></div>`;
+}
+
+function discoverView(){
+  const list=users.map(u=>{
+    const x=u.match, r=u.rating;
+    const badge=x.give.length&&x.get.length?'<span class="badge">Perfect swap</span>':x.score?'<span class="badge o">One-way match</span>':'';
+    return `<div class="card">
+      <div class="row" style="justify-content:space-between"><strong>${esc(u.name)}</strong>${badge}</div>
+      <div class="sub" style="margin:2px 0 8px;font-size:13px">${esc(u.college)} · ${r?`★ ${r.avg.toFixed(1)} (${r.count})`:'New'}</div>
+      <p style="margin:0 0 10px">${esc(u.bio)}</p>
+      <div style="font-size:13px;color:var(--mut)">Teaches</div><div>${u.teach.map(s=>`<span class="tag">${esc(s)}</span>`).join('')}</div>
+      <div style="font-size:13px;color:var(--mut);margin-top:6px">Wants to learn</div><div>${u.learn.map(s=>`<span class="tag w">${esc(s)}</span>`).join('')}</div>
+      ${x.give.length?`<p style="font-size:13px;margin:10px 0 0">You can teach them <b>${esc(x.give.join(', '))}</b></p>`:''}
+      ${x.get.length?`<p style="font-size:13px;margin:4px 0 0">They can teach you <b>${esc(x.get.join(', '))}</b></p>`:''}
+      <div style="margin-top:12px"><button class="p" data-a="msg" data-v="${u.id}">Message</button></div>
+    </div>`;}).join('');
+  return `<h2>Hi ${esc(me.name.split(' ')[0])} 👋</h2><p class="sub">Students ranked by how well you can swap skills.</p>
+  <div class="grid">${list||'<div class="empty">No other students yet. Invite a classmate to sign up!</div>'}</div>`;
+}
+
+function chatView(){
+  const other=users.find(u=>u.id===ui.chat);
+  const list=users.map(o=>`<button class="s" style="width:100%;text-align:left;margin-bottom:6px;${o.id===ui.chat?'border-color:var(--acc);color:var(--acc)':''}" data-a="msg" data-v="${o.id}">${esc(o.name)}</button>`).join('')||'<div class="empty">No other students yet.</div>';
+  const right=other?`<div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <div><strong>${esc(other.name)}</strong><div class="sub" style="margin:0;font-size:13px">${esc(other.college)}</div></div>
+      <button class="s" data-a="suggest" data-v="${other.id}">📅 Propose session</button></div>
+    <div class="msgs" id="msgbox"></div>
+    <div class="row" style="margin-top:12px"><input id="chatin" placeholder="Write a message…" style="flex:1"><button class="p" data-a="send" data-v="${other.id}">Send</button></div>
+    <div id="ratebox" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)"></div></div>`
+    :'<div class="card empty">Pick a student to start chatting and planning a swap.</div>';
+  return `<h2>Chat & collaborate</h2><p class="sub">Coordinate sessions and rate your swap partners.</p>
+  <div class="chatgrid"><div>${list}</div><div>${right}</div></div>`;
+}
+
+function renderMsgs(){
+  const box=document.getElementById('msgbox');
+  if(!box)return;
+  const other=users.find(u=>u.id===ui.chat);
+  const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<60;
+  box.innerHTML=ui.msgs.map(x=>`<div class="bub ${x.kind==='session'?'sys':x.from===me.id?'me':''}">${esc(x.text)}</div>`).join('')||'<div class="empty">Say hi and share a plan for your first swap.</div>';
+  if(nearBottom||ui.scroll){box.scrollTop=box.scrollHeight;ui.scroll=false;}
+  const rb=document.getElementById('ratebox');
+  if(!rb||!other)return;
+  const can=ui.msgs.length>0, r=other.rating;
+  rb.innerHTML=`<div class="row" style="justify-content:space-between"><span>Rate ${esc(other.name.split(' ')[0])}${r?` · avg ★ ${r.avg.toFixed(1)} (${r.count})`:''}</span>
+  <span class="stars">${[1,2,3,4,5].map(s=>`<button ${can?'':'disabled title="Message this student first"'} data-a="rate" data-v="${other.id}" data-s="${s}" aria-label="${s} stars">★</button>`).join('')}</span></div>
+  ${can?'':'<p class="sub" style="margin:8px 0 0;font-size:13px">You can rate a student after you have chatted with them.</p>'}`;
+}
+
+function profileView(){
+  const reviews=ui.reviews.map(g=>`<div class="card" style="margin-bottom:10px"><div><span style="color:#f4b400">${'★'.repeat(g.stars)}</span><span style="color:var(--mut)">${'☆'.repeat(5-g.stars)}</span> <b>${esc(g.from)}</b></div></div>`).join('');
+  const r=ui.myRating;
+  return `<h2>Your profile</h2>
+  <p class="sub">${r?`★ ${r.avg.toFixed(1)} from ${r.count} rating${r.count>1?'s':''}`:'No ratings yet. Complete a swap to earn some.'}</p>
+  <form class="card" id="profileForm">
+    <label>Full name</label><input name="name" required maxlength="60" value="${esc(val('name',me.name))}">
+    <label>College</label><input name="college" maxlength="80" value="${esc(val('college',me.college))}">
+    <label>Short bio</label><textarea name="bio" rows="2" maxlength="280">${esc(val('bio',me.bio))}</textarea>
+    ${chips('teach','Skills I can teach')}${chips('learn','Skills I want to learn')}
+    <div class="row" style="margin-top:16px"><button class="p" type="submit">Save profile</button></div>
+  </form>
+  <h2 style="margin-top:26px;font-size:18px">Feedback received</h2>
+  ${reviews||'<div class="empty">No feedback yet.</div>'}`;
+}
+
+function render(){
+  const app=document.getElementById('app'), nav=document.getElementById('nav');
+  if(ui.view!=='app'){nav.innerHTML='';app.innerHTML=authView();return;}
+  nav.innerHTML=['discover','chat','profile'].map(t=>`<button class="${ui.tab===t?'on':''}" data-a="tab" data-v="${t}">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')
+    +'<button data-a="logout">Sign out</button>';
+  const view={discover:discoverView,chat:chatView,profile:profileView}[ui.tab]();
+  app.innerHTML=(ui.flash?`<p class="flash">${esc(ui.flash)}</p>`:'')+view;
+  renderMsgs();
+}
+
+document.addEventListener('click',async e=>{
+  const el=e.target.closest('[data-a]');
+  if(!el)return;
+  const d=el.dataset,a=d.a;
+  let redraw=true;
+  try{
+    if(a==='mode'){grab();ui.mode=d.v;ui.err='';ui.chips={teach:[],learn:[]};ui.fields={};}
+    else if(a==='add'){
+      grab();
+      const input=document.getElementById('in-'+d.k), arr=ui.chips[d.k];
+      input.value.split(',').map(s=>s.trim()).filter(Boolean).forEach(p=>{
+        if(arr.length<12&&!arr.some(x=>n(x)===n(p)))arr.push(p);
+      });
+    }
+    else if(a==='rm'){grab();ui.chips[d.k].splice(+d.i,1);}
+    else if(a==='tab'){
+      grab();ui.tab=d.v;ui.err='';ui.flash='';ui.fields={};
+      if(d.v==='discover')await loadUsers();
+      if(d.v==='chat')await loadUsers();
+      if(d.v==='profile'){
+        ui.chips={teach:[...me.teach],learn:[...me.learn]};
+        const f=await api(`/api/users/${me.id}/ratings`);
+        ui.myRating=f.rating;ui.reviews=f.reviews;
+      }
+    }
+    else if(a==='msg'){ui.chat=d.v;ui.tab='chat';ui.msgs=[];ui.scroll=true;ui.flash='';await loadUsers();render();await loadMsgs();redraw=false;}
+    else if(a==='send'){
+      const inp=document.getElementById('chatin'), t=inp.value.trim();
+      if(!t)return;
+      inp.value='';
+      await api('/api/messages',{method:'POST',body:{to:d.v,text:t}});
+      ui.scroll=true;await loadMsgs();redraw=false;
+    }
+    else if(a==='suggest'){
+      await api('/api/messages',{method:'POST',body:{to:d.v,kind:'session',text:'📅 Proposed a 30-minute session this week. Does a time work for you?'}});
+      ui.scroll=true;await loadMsgs();redraw=false;
+    }
+    else if(a==='rate'){
+      await api('/api/ratings',{method:'POST',body:{to:d.v,stars:+d.s}});
+      await loadUsers();ui.flash='Thanks for rating your swap partner!';
+    }
+    else if(a==='logout'){
+      try{await api('/api/auth/logout',{method:'POST'});}catch{}
+      clearSession();
+    }
+  }catch(err){
+    if(err.status===401&&ui.view==='app'){clearSession();}
+    else{ui.flash=err.message;}
+  }
+  if(redraw)render();
+});
+
+document.addEventListener('submit',async e=>{
+  e.preventDefault();
+  const v=Object.fromEntries(new FormData(e.target));
+  if(e.target.id==='authForm'){
+    ui.err='';
+    try{
+      if(ui.mode==='signup'){
+        if(!ui.chips.teach.length||!ui.chips.learn.length)throw new Error('Add at least one skill to teach and one to learn.');
+        setSession(await api('/api/auth/register',{method:'POST',body:{name:v.name,email:v.email,password:v.password,college:v.college,bio:v.bio,teach:ui.chips.teach,learn:ui.chips.learn}}));
+      }else{
+        setSession(await api('/api/auth/login',{method:'POST',body:{email:v.email,password:v.password}}));
+      }
+      Object.assign(ui,{view:'app',tab:'discover',chips:{teach:[],learn:[]},fields:{},err:'',flash:''});
+      await loadUsers();
+    }catch(err){ui.err=err.message;}
+    render();
+  }
+  else if(e.target.id==='profileForm'){
+    if(!ui.chips.teach.length||!ui.chips.learn.length){ui.flash='Keep at least one skill to teach and one to learn.';render();return;}
+    try{
+      me=(await api('/api/me',{method:'PUT',body:{name:v.name,college:v.college,bio:v.bio,teach:ui.chips.teach,learn:ui.chips.learn}})).user;
+      ui.fields={};ui.flash='Profile saved.';
+    }catch(err){ui.flash=err.message;}
+    render();
+  }
+});
+
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Enter')return;
+  const id=e.target.id||'';
+  if(id.startsWith('in-')){
+    e.preventDefault();
+    document.querySelector(`[data-a="add"][data-k="${id.slice(3)}"]`)?.click();
+  }
+  else if(id==='chatin'){
+    e.preventDefault();
+    document.querySelector('[data-a="send"]')?.click();
+  }
+});
+
+boot();
+</script></body></html>

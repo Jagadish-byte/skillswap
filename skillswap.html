@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SkillSwap Campus</title>
+<meta name="claude:search" content="SkillSwap Campus is a peer skill exchange app where students register, list skills they can teach and skills they want to learn, get matched with classmates for mutual swaps, chat to plan sessions, and rate each other.">
+<style>
+:root{--bg:#f5f1e8;--card:#fffdf7;--ink:#1c2430;--mut:#6b7280;--line:#e3dccd;--acc:#0f766e;--acc2:#e76f51;--soft:#e3f1ee}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#131a22;--card:#1b2530;--ink:#eef2f6;--mut:#9aa6b2;--line:#2b3846;--acc:#5ed0c0;--acc2:#f4a261;--soft:#1c3634}}
+:root[data-theme="dark"]{--bg:#131a22;--card:#1b2530;--ink:#eef2f6;--mut:#9aa6b2;--line:#2b3846;--acc:#5ed0c0;--acc2:#f4a261;--soft:#1c3634}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh}
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;flex-wrap:wrap;gap:10px}
+.logo{font-weight:800;font-size:18px;letter-spacing:-.02em}.logo span{color:var(--acc)}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav button{background:none;border:0;padding:7px 12px;border-radius:999px;color:var(--mut);cursor:pointer;font:inherit}
+nav button.on{background:var(--soft);color:var(--acc);font-weight:600}
+main{max-width:880px;margin:0 auto;padding:22px 18px 60px}
+h2{font-size:22px;margin:0 0 4px;letter-spacing:-.02em}
+.sub{color:var(--mut);margin:0 0 18px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tag{display:inline-block;padding:3px 10px;border-radius:999px;background:var(--soft);color:var(--acc);font-size:13px;margin:2px}
+.tag.w{background:#fbe9e2;color:var(--acc2)}
+.tag button{border:0;background:none;color:inherit;cursor:pointer;margin-left:4px;padding:0;font-size:15px}
+.badge{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--acc);color:#fff;white-space:nowrap}
+.badge.o{background:var(--acc2)}
+button.p{background:var(--acc);color:#fff;border:0;padding:9px 16px;border-radius:10px;font:inherit;font-weight:600;cursor:pointer}
+button.s{background:none;color:var(--ink);border:1px solid var(--line);padding:8px 14px;border-radius:10px;font:inherit;cursor:pointer}
+input,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit}
+label{font-size:13px;color:var(--mut);display:block;margin:12px 0 5px;font-weight:600}
+.stars button{background:none;border:0;font-size:22px;cursor:pointer;color:#c9c2b3;padding:0 2px}
+.stars button.on{color:#f4b400}
+.msgs{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto;padding:6px 2px}
+.bub{max-width:78%;padding:9px 13px;border-radius:14px;background:var(--soft);align-self:flex-start}
+.bub.me{align-self:flex-end;background:var(--acc);color:#fff}
+.bub.sys{align-self:center;background:none;color:var(--mut);font-style:italic;font-size:13px}
+.empty{color:var(--mut);text-align:center;padding:30px}
+.chatgrid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:14px}
+@media(max-width:640px){.chatgrid{grid-template-columns:1fr}}
+</style></head>
+<body>
+<header><div class="logo">Skill<span>Swap</span> Campus</div><nav id="nav"></nav></header>
+<main id="app"></main>
+<script>
+const KEY='skillswap-campus-v1';
+const SEED={me:null,users:[
+{id:'u1',name:'Priya Shah',college:'IIT Madras',bio:'Loves data visualization and is learning to cook.',teach:['Python','Statistics'],learn:['Guitar','Public speaking']},
+{id:'u2',name:'Marcus Lee',college:'NYU',bio:'Guitarist who wants to start coding.',teach:['Guitar','Music theory'],learn:['Python','Web design']},
+{id:'u3',name:'Amara Okafor',college:'University of Lagos',bio:'Design-minded, fluent in three languages.',teach:['Figma','Public speaking'],learn:['Python','Guitar']},
+{id:'u4',name:'Liam Brooks',college:'University of Edinburgh',bio:'Building my first full-stack projects.',teach:['Web design','JavaScript'],learn:['Statistics','Figma']}],
+msgs:{},ratings:[{from:'u1',to:'u2',stars:5,text:'Very patient teacher!'},{from:'u3',to:'u2',stars:4,text:'Clear explanations.'}]};
+
+let S=load();
+let ui={tab:'discover',chat:null,draft:{teach:[],learn:[],email:'',password:''},err:'',auth:'signup'};
+
+function load(){try{const v=JSON.parse(localStorage.getItem(KEY));if(v&&Array.isArray(v.users))return v;}catch(e){}return JSON.parse(JSON.stringify(SEED));}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
+const $=id=>S.users.find(u=>u.id===id);
+const me=()=>$(S.me);
+const n=s=>String(s).trim().toLowerCase();
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const tgt=()=>me()||ui.draft;
+const chatKey=(a,b)=>[a,b].sort().join('|');
+function rating(id){const r=S.ratings.filter(x=>x.to===id);return r.length?{avg:r.reduce((a,b)=>a+b.stars,0)/r.length,count:r.length}:null;}
+function matchOf(o){
+  const m=me();
+  const give=m.teach.filter(s=>o.learn.some(l=>n(l)===n(s)));
+  const get=o.teach.filter(s=>m.learn.some(l=>n(l)===n(s)));
+  return{give,get,score:(give.length&&get.length?100:0)+give.length+get.length};
+}
+function capture(){
+  const g=i=>{const e=document.getElementById(i);return e?e.value:null;};
+  const name=g('f-name');
+  if(name===null)return;
+  const t=tgt();
+  t.name=name;t.college=g('f-college')||'';t.bio=g('f-bio')||'';
+}
+function push(to,from,text){
+  const k=chatKey(S.me,to);
+  (S.msgs[k]=S.msgs[k]||[]).push({from,text,t:Date.now()});
+}
+
+function infoForm(o){
+  return `<label>Full name</label><input id="f-name" value="${esc(o.name)}">
+  <label>College</label><input id="f-college" value="${esc(o.college)}">
+  <label>Short bio</label><textarea id="f-bio" rows="2">${esc(o.bio)}</textarea>`;
+}
+function chips(k,label){
+  const arr=tgt()[k];
+  const tags=arr.map((s,i)=>`<span class="tag ${k==='learn'?'w':''}">${esc(s)}<button data-a="rm" data-k="${k}" data-i="${i}" aria-label="Remove ${esc(s)}">×</button></span>`).join('')||'<span class="sub" style="margin:0">None yet</span>';
+  return `<label>${label}</label><div class="row" style="margin-bottom:8px">${tags}</div>
+  <div class="row"><input id="in-${k}" placeholder="${k==='teach'?'e.g. Python, Photoshop':'e.g. Guitar, Spanish'}" style="flex:1"><button class="s" data-a="add" data-k="${k}">Add</button></div>`;
+}
+
+function registerView(){
+  return `<div style="max-width:560px;margin:0 auto"><h2>Create your SkillSwap account</h2>
+  <p class="sub">Create an account to exchange skills with other students.</p>
+  <div class="card">${infoForm(ui.draft)}
+  <label>Email address</label><input id="f-email" type="email" autocomplete="email" placeholder="you@example.com" value="${esc(ui.draft.email||'')}">
+  <label>Password</label><input id="f-password" type="password" autocomplete="new-password" placeholder="Create a password" value="${esc(ui.draft.password||'')}">
+  ${chips('teach','Skills I can teach')}${chips('learn','Skills I want to learn')}
+  <div style="margin-top:16px"><button class="p" data-a="signup">Create account</button>
+  <p class="sub" style="margin:12px 0 0">Already have an account? <button class="s" data-a="authview" data-v="login">Login</button></p>
+  ${ui.err?`<p style="color:var(--acc2);margin:10px 0 0">${esc(ui.err)}</p>`:''}</div></div></div>`;
+}
+
+function loginView(){
+  return `<div style="max-width:440px;margin:40px auto"><h2>Welcome back</h2><p class="sub">Login to continue to SkillSwap Campus.</p>
+  <div class="card"><label>Email address</label><input id="login-email" type="email" autocomplete="email" placeholder="you@example.com">
+  <label>Password</label><input id="login-password" type="password" autocomplete="current-password" placeholder="Enter your password">
+  <div style="margin-top:16px"><button class="p" data-a="login">Login</button>
+  <p class="sub" style="margin:12px 0 0">New to SkillSwap? <button class="s" data-a="authview" data-v="signup">Create account</button></p>
+  ${ui.err?`<p style="color:var(--acc2);margin:10px 0 0">${esc(ui.err)}</p>`:''}</div></div></div>`;
+}
+
+function discoverView(){
+  const m=me();
+  const list=S.users.filter(u=>u.id!==m.id).map(u=>({u,x:matchOf(u)})).sort((a,b)=>b.x.score-a.x.score);
+  return `<h2>Hi ${esc(m.name.split(' ')[0])} 👋</h2><p class="sub">Students ranked by how well you can swap skills.</p>
+  <div class="grid">${list.map(({u,x})=>{
+    const r=rating(u.id);
+    const badge=x.give.length&&x.get.length?'<span class="badge">Perfect swap</span>':x.score?'<span class="badge o">One-way match</span>':'';
+    return `<div class="card">
+      <div class="row" style="justify-content:space-between"><strong>${esc(u.name)}</strong>${badge}</div>
+      <div class="sub" style="margin:2px 0 8px;font-size:13px">${esc(u.college)} · ${r?`★ ${r.avg.toFixed(1)} (${r.count})`:'New'}</div>
+      <p style="margin:0 0 10px">${esc(u.bio)}</p>
+      <div style="font-size:13px;color:var(--mut)">Teaches</div><div>${u.teach.map(s=>`<span class="tag">${esc(s)}</span>`).join('')}</div>
+      <div style="font-size:13px;color:var(--mut);margin-top:6px">Wants to learn</div><div>${u.learn.map(s=>`<span class="tag w">${esc(s)}</span>`).join('')}</div>
+      ${x.give.length?`<p style="font-size:13px;margin:10px 0 0">You can teach them <b>${esc(x.give.join(', '))}</b></p>`:''}
+      ${x.get.length?`<p style="font-size:13px;margin:4px 0 0">They can teach you <b>${esc(x.get.join(', '))}</b></p>`:''}
+      <div style="margin-top:12px"><button class="p" data-a="msg" data-v="${u.id}">Message</button></div>
+    </div>`;}).join('')}</div>`;
+}
+
+function chatView(){
+  const m=me();
+  const u=ui.chat&&$(ui.chat);
+  const list=S.users.filter(o=>o.id!==m.id).map(o=>`<button class="s" style="width:100%;text-align:left;margin-bottom:6px;${o.id===ui.chat?'border-color:var(--acc);color:var(--acc)':''}" data-a="msg" data-v="${o.id}">${esc(o.name)}</button>`).join('');
+  let right='<div class="card empty">Pick a student to start chatting and planning a swap.</div>';
+  if(u){
+    const msgs=S.msgs[chatKey(m.id,u.id)]||[];
+    const myR=S.ratings.find(r=>r.from===m.id&&r.to===u.id);
+    const r=rating(u.id);
+    right=`<div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <div><strong>${esc(u.name)}</strong><div class="sub" style="margin:0;font-size:13px">${esc(u.college)}</div></div>
+        <button class="s" data-a="suggest" data-v="${u.id}">📅 Propose session</button></div>
+      <div class="msgs" id="msgs">${msgs.map(x=>`<div class="bub ${x.from==='sys'?'sys':x.from===m.id?'me':''}">${esc(x.text)}</div>`).join('')||'<div class="empty">Say hi and share a plan for your first swap.</div>'}</div>
+      <div class="row" style="margin-top:12px"><input id="chatin" placeholder="Write a message…" style="flex:1"><button class="p" data-a="send" data-v="${u.id}">Send</button></div>
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
+        <div class="row" style="justify-content:space-between"><span>Rate ${esc(u.name.split(' ')[0])}${r?` · avg ★ ${r.avg.toFixed(1)}`:''}</span>
+        <span class="stars">${[1,2,3,4,5].map(s=>`<button class="${myR&&myR.stars>=s?'on':''}" data-a="rate" data-v="${u.id}" data-s="${s}" aria-label="${s} stars">★</button>`).join('')}</span></div></div></div>`;
+  }
+  return `<h2>Chat & collaborate</h2><p class="sub">Coordinate sessions and rate your swap partners.</p>
+  <div class="chatgrid"><div>${list}</div><div>${right}</div></div>`;
+}
+
+function profileView(){
+  const m=me();
+  const got=S.ratings.filter(r=>r.to===m.id);
+  const r=rating(m.id);
+  return `<h2>Your profile</h2>
+  <p class="sub">${r?`★ ${r.avg.toFixed(1)} from ${r.count} rating${r.count>1?'s':''}`:'No ratings yet. Complete a swap to earn some.'}</p>
+  <div class="card">${infoForm(m)}${chips('teach','Skills I can teach')}${chips('learn','Skills I want to learn')}
+    <div class="row" style="margin-top:16px"><button class="p" data-a="saveinfo">Save profile</button><button class="s" data-a="logout">Sign out</button></div></div>
+  <h2 style="margin-top:26px;font-size:18px">Feedback received</h2>
+  ${got.map(g=>`<div class="card" style="margin-bottom:10px"><div><span style="color:#f4b400">${'★'.repeat(g.stars)}</span><span style="color:var(--mut)">${'☆'.repeat(5-g.stars)}</span> <b>${esc($(g.from)?.name||'Student')}</b></div>${g.text?`<div>${esc(g.text)}</div>`:''}</div>`).join('')||'<div class="empty">No feedback yet.</div>'}`;
+}
+
+function render(){
+  const nav=document.getElementById('nav'), app=document.getElementById('app');
+  if(!me()){nav.innerHTML='';app.innerHTML=ui.auth==='login'?loginView():registerView();return;}
+  nav.innerHTML=['discover','chat','profile'].map(t=>`<button class="${ui.tab===t?'on':''}" data-a="tab" data-v="${t}">${t[0].toUpperCase()+t.slice(1)}</button>`).join('');
+  app.innerHTML={discover:discoverView,chat:chatView,profile:profileView}[ui.tab]();
+  const msgs=document.getElementById('msgs');
+  if(msgs)msgs.scrollTop=msgs.scrollHeight;
+}
+
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-a]');
+  if(!el)return;
+  const d=el.dataset, a=d.a;
+  if(a==='tab'){capture();ui.tab=d.v;ui.err='';}
+  else if(a==='msg'){ui.chat=d.v;ui.tab='chat';}
+  else if(a==='add'){
+    capture();
+    const inp=document.getElementById('in-'+d.k);
+    const arr=tgt()[d.k];
+    inp.value.split(',').map(s=>s.trim()).filter(Boolean).forEach(p=>{
+      if(arr.length<12&&!arr.some(x=>n(x)===n(p)))arr.push(p);
+    });
+    if(me())save();
+  }
+  else if(a==='rm'){capture();tgt()[d.k].splice(+d.i,1);if(me())save();}
+  else if(a==='authview'){ui.auth=d.v;ui.err='';}
+  else if(a==='signup'){
+    capture();
+    const t=ui.draft;
+    t.email=(document.getElementById('f-email')?.value||'').trim().toLowerCase();
+    t.password=document.getElementById('f-password')?.value||'';
+    if(!t.name||!t.name.trim())ui.err='Please enter your name.';
+    else if(!t.email||!t.email.includes('@'))ui.err='Enter a valid email address.';
+    else if(t.password.length<6)ui.err='Password must contain at least 6 characters.';
+    else if(S.users.some(u=>u.email===t.email))ui.err='An account with this email already exists. Please login.';
+    else if(!t.teach.length||!t.learn.length)ui.err='Add at least one skill to teach and one to learn.';
+    else{
+      const u={id:uid(),name:t.name.trim(),college:(t.college||'').trim(),bio:(t.bio||'').trim(),email:t.email,password:t.password,teach:[...t.teach],learn:[...t.learn]};
+      S.users.push(u);S.me=u.id;ui.draft={teach:[],learn:[],email:'',password:''};ui.tab='discover';ui.err='';save();
+    }
+  }
+  else if(a==='login'){
+    const email=(document.getElementById('login-email')?.value||'').trim().toLowerCase();
+    const password=document.getElementById('login-password')?.value||'';
+    const u=S.users.find(x=>x.email===email&&x.password===password);
+    if(u){S.me=u.id;ui.tab='discover';ui.err='';ui.auth='signup';save();}
+    else ui.err='Invalid email or password. If you are new, create an account first.';
+  }
+  else if(a==='saveinfo'){
+    capture();const m=me();
+    m.name=m.name.trim()||'Student';m.college=m.college.trim();m.bio=m.bio.trim();save();
+  }
+  else if(a==='logout'){S.me=null;ui.chat=null;ui.tab='discover';save();}
+  else if(a==='send'){
+    const txt=(document.getElementById('chatin').value||'').trim();
+    if(txt){push(d.v,S.me,txt);save();}
+  }
+  else if(a==='suggest'){push(d.v,'sys','📅 Proposed a 30-minute session this week. Does a time work for you?');save();}
+  else if(a==='rate'){
+    S.ratings=S.ratings.filter(r=>!(r.from===S.me&&r.to===d.v));
+    S.ratings.push({from:S.me,to:d.v,stars:+d.s,text:''});
+    save();
+  }
+  render();
+});
+
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Enter')return;
+  const id=e.target.id||'';
+  if(id.startsWith('in-'))document.querySelector(`[data-a="add"][data-k="${id.slice(3)}"]`)?.click();
+  else if(id==='chatin')document.querySelector('[data-a="send"]')?.click();
+});
+
+render();
+</script></body></html>

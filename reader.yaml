@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: skillswap-campus
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/users
